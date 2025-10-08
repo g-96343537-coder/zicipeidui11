@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>识字配对练习</title>
+<style>
+:root{--bg:#f7fbff;--card:#fff;--accent:#6fb3ff;--good:#39b54a;--bad:#ff6b6b}
+*{box-sizing:border-box;font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif}
+body{margin:0;background:linear-gradient(180deg,var(--bg),#eaf6ff);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:16px}
+.stage{width:100%;max-width:980px;background:var(--card);border-radius:16px;box-shadow:0 8px 30px rgba(20,40,60,0.08);padding:22px;margin-top:16px}
+header{display:flex;align-items:center;gap:12px}
+h1{margin:0;font-size:20px}
+p.lead{margin:6px 0 16px;color:#444}
+.game{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+.panel{background:#fbfeff;border-radius:12px;padding:14px;min-height:360px}
+.words{display:flex;flex-direction:column;gap:10px}
+.word{background:linear-gradient(90deg,#ffffff, #f1fbff);border:1px solid #e6f3ff;padding:12px 14px;border-radius:10px;cursor:grab;user-select:none;font-size:18px;box-shadow:0 4px 10px rgba(40,90,150,0.03)}
+.word:active{cursor:grabbing}
+.images{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.target{background:linear-gradient(180deg,#ffffff,#fbfdff);border:2px dashed rgba(100,140,180,0.12);padding:12px;border-radius:12px;min-height:90px;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
+.target svg{width:72px;height:72px}
+.target .label{position:absolute;bottom:8px;font-size:14px;color:#666}
+.controls{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+button{background:var(--accent);color:#fff;border:none;padding:10px 14px;border-radius:10px;font-size:14px;cursor:pointer}
+button.ghost{background:transparent;color:#176eb6;border:1px solid #d8eefc}
+.result{margin-top:12px;font-weight:600}
+.pagination{display:flex;gap:10px;margin-top:12px;justify-content:center}
+.pagination button{padding:6px 10px;font-size:14px}
+@media (max-width:800px){.game{grid-template-columns:1fr;}.images{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main class="stage">
+<header>
+  <div>
+    <h1>识字配对练习</h1>
+    <p class="lead">拖动左侧字词到右侧对应图片完成配对，每页最多 8 道题。</p>
+  </div>
+</header>
+<div class="game">
+  <section class="panel">
+    <strong>字词</strong>
+    <div class="words" id="words"></div>
+    <div class="controls">
+      <button id="shuffle">打乱</button>
+      <button id="reset" class="ghost">重置</button>
+      <button id="check">检查答案</button>
+    </div>
+    <div class="result" id="result"></div>
+  </section>
+  <section class="panel">
+    <strong>图片（目标）</strong>
+    <div class="images" id="targets"></div>
+  </section>
+</div>
+<div class="pagination" id="pagination"></div>
+</main>
+
+<script>
+// --- 题目数据 ---
+const allPairs = [
+  {id:'sky', word:'蓝天', hint:'蓝色的天'},
+  {id:'sun', word:'太阳', hint:'发光发热的大球'},
+  {id:'bird', word:'小鸟', hint:'会飞的动物'},
+  {id:'school', word:'上学', hint:'去学校读书'},
+  {id:'read', word:'读书', hint:'拿书看'},
+  {id:'flower', word:'花', hint:'开在枝头的漂亮东西'},
+  {id:'branch', word:'树枝', hint:'树上的一截枝条'},
+  {id:'grass', word:'草地', hint:'绿色的地面'},
+  {id:'friend', word:'朋友', hint:'一起玩的伙伴'},
+  {id:'gate', word:'校门', hint:'学校的入口'},
+  {id:'sheep', word:'羊', hint:'毛茸茸的动物'},
+  {id:'tree', word:'树', hint:'高高的植物'},
+  {id:'rain', word:'雨', hint:'从天而降的水'},
+  {id:'moon', word:'月亮', hint:'晚上挂在天上的圆'},
+  {id:'river', word:'河', hint:'流动的水'},
+  {id:'mountain', word:'山', hint:'高高的地形'},
+  {id:'bee', word:'蜜蜂', hint:'会飞的小昆虫'},
+  {id:'sweet', word:'甜', hint:'味道甘美'},
+  {id:'fruit', word:'水果', hint:'可食用的果实'},
+  {id:'love', word:'爱', hint:'感情和心意'}
+];
+
+// --- SVG 图片 ---
+const svgs = {
+  sky:`<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#cfefff"/><ellipse cx="32" cy="36" rx="18" ry="6" fill="#6fb3ff"/></svg>`,
+  sun:`<svg viewBox="0 0 64 64"><circle cx="32" cy="28" r="12" fill="#ffd166"/><g stroke="#ffd166" stroke-width="2" stroke-linecap="round"><line x1="32" y1="2" x2="32" y2="12"/><line x1="32" y1="46" x2="32" y2="58"/></g></svg>`,
+  bird:`<svg viewBox="0 0 64 64"><path d="M10 38c8-12 24-12 34-4 0 0-6-12-24-10-8 1-8 12-10 14z" fill="#9ad3ff"/><path d="M30 36c6-2 12 0 18 4-6 4-12 6-18 4-5-1-6-6 0-8z" fill="#fff"/></svg>`,
+  school:`<svg viewBox="0 0 64 64"><rect x="8" y="20" width="48" height="28" rx="3" fill="#fff" stroke="#b3dffb"/><polygon points="32,6 8,20 56,20" fill="#6fb3ff"/><rect x="14" y="30" width="10" height="12" fill="#eaf6ff"/><rect x="40" y="30" width="10" height="12" fill="#eaf6ff"/></svg>`,
+  read:`<svg viewBox="0 0 64 64"><rect x="8" y="12" width="48" height="40" rx="4" fill="#fff" stroke="#bfe9ff"/><path d="M18 22h28M18 30h28M18 38h18" stroke="#9bbfdc" stroke-width="2" stroke-linecap="round"/></svg>`,
+  flower:`<svg viewBox="0 0 64 64"><circle cx="32" cy="30" r="6" fill="#ffd1e0"/><path d="M32 10c6 4 8 10 6 16-6-2-12-2-18 2-2-6 0-12 6-16z" fill="#ff7ab6"/><rect x="30" y="36" width="4" height="18" fill="#9dd18a"/></svg>`,
+  branch:`<svg viewBox="0 0 64 64"><path d="M6 40c10-10 28-8 42-2" stroke="#8fbf63" stroke-width="4" stroke-linecap="round" fill="none"/><ellipse cx="18" cy="28" rx="6" ry="4" fill="#8fbf63"/><ellipse cx="34" cy="22" rx="5" ry="3" fill="#8fbf63"/></svg>`,
+  grass:`<svg viewBox="0 0 64 64"><rect x="4" y="44" width="56" height="14" rx="4" fill="#c9f0b3"/><path d="M18 54c3-8 6-12 6-18 0 6 3 10 6 18-4-2-8-2-12 0z" fill="#7ccf6d"/></svg>`,
+  friend:`<svg viewBox="0 0 64 64"><circle cx="22" cy="22" r="6" fill="#ffd8a8"/><circle cx="42" cy="22" r="6" fill="#ffd8a8"/><rect x="12" y="34" width="14" height="12" rx="3" fill="#9dd3ff"/><rect x="38" y="34" width="14" height="12" rx="3" fill="#9dd3ff"/></svg>`,
+  gate:`<svg viewBox="0 0 64 64"><rect x="8" y="18" width="48" height="30" rx="3" fill="#fff" stroke="#cfefff"/><rect x="12" y="22" width="8" height="22" fill="#dfefff"/><rect x="44" y="22" width="8" height="22" fill="#dfefff"/><path d="M24 42h16" stroke="#bcd9ff" stroke-width="2"/></svg>`,
+  sheep:`<svg viewBox="0 0 64 64"><ellipse cx="32" cy="32" rx="18" ry="12" fill="#fff"/><circle cx="24" cy="28" r="4" fill="#000"/><circle cx="40" cy="28" r="4" fill="#000"/><path d="M28 40c4 2 8 0 8 0" stroke="#ccc" stroke-width="2"/></svg>`,
+  tree:`<svg viewBox="0 0 64 64"><rect x="28" y="32" width="8" height="16" fill="#8b5a2b"/><circle cx="32" cy="24" r="12" fill="#4caf50"/></svg>`,
+  rain:`<svg viewBox="0 0 64 64"><line x1="20" y1="40" x2="20" y2="52" stroke="#00f" stroke-width="2"/><line x1="32" y1="40" x2="32" y2="52" stroke="#00f" stroke-width="2"/><line x1="44" y1="40" x2="44" y2="52" stroke="#00f" stroke-width="2"/><ellipse cx="32" cy="24" rx="12" ry="8" fill="#ccefff"/></svg>`,
+  moon:`<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="12" fill="#fff9c4"/><path d="M32 20a12 12 0 1 0 12 12 12 12 0 0 1-12-12z" fill="#ffe57f"/></svg>`,
+  river:`<svg viewBox="0 0 64 64"><path d="M4 40c10-6 28-6 56 0v12H4z" fill="#4fc3f7"/></svg>`,
+  mountain:`<svg viewBox="0 0 64 64"><polygon points="8,48 32,16 56,48" fill="#8d6e63"/><polygon points="20,48 32,24 44,48" fill="#a1887f"/></svg>`,
+  bee:`<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="10" fill="#ffeb3b"/><path d="M22 32h20" stroke="#000" stroke-width="2"/><path d="M32 22v20" stroke="#000" stroke-width="2"/></svg>`,
+  sweet:`<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="12" fill="#ff8a65"/></svg>`,
+  fruit:`<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="12" fill="#f44336"/><rect x="30" y="16" width="4" height="6" fill="#4caf50"/></svg>`,
+  love:`<svg viewBox="0 0 64 64"><path d="M32 50s-18-12-18-28 18-12 18-12 18 0 18 12-18 28-18 28z" fill="#ff6b81"/></svg>`
+};
+
+// --- 分页 ---
+let currentPage = 0;
+const pageSize = 8;
+const totalPages = Math.ceil(allPairs.length / pageSize);
+const wordsRoot = document.getElementById('words');
+const targetsRoot = document.getElementById('targets');
+const resultEl = document.getElementById('result');
+const paginationRoot = document.getElementById('pagination');
+
+function shuffleArray(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+
+let orderWords=[], dragId=null, touchSelected=null;
+
+function buildPage(page){
+  wordsRoot.innerHTML=''; targetsRoot.innerHTML=''; resultEl.textContent='';
+  const start=page*pageSize;
+  const pagePairs=allPairs.slice(start,start+pageSize);
+
+  const targets=shuffleArray([...pagePairs]);
+  targets.forEach(t=>{
+    const div=document.createElement('div');
+    div.className='target'; div.dataset.id=t.id;
+    div.innerHTML = svgs[t.id] + `<div class="label">${t.hint.split(' ')[0]||''}</div>`;
+    div.addEventListener('dragover', e=>e.preventDefault());
+    div.addEventListener('drop', onDrop);
+    targetsRoot.appendChild(div);
+  });
+
+  orderWords=shuffleArray([...pagePairs]);
+  orderWords.forEach(w=>{
+    const el=document.createElement('div');
+    el.className='word'; el.draggable=true; el.dataset.id=w.id; el.textContent=w.word;
+    el.addEventListener('dragstart', onDragStart);
+    el.addEventListener('touchstart', onTouchStart,{passive:true});
+    wordsRoot.appendChild(el);
+  });
+
+  paginationRoot.innerHTML='';
+  for(let i=0;i<totalPages;i++){
+    const btn=document.createElement('button');
+    btn.textContent=`第${i+1}页`;
+    if(i===page) btn.disabled=true;
+    btn.addEventListener('click',()=>{currentPage=i; buildPage(i);});
+    paginationRoot.appendChild(btn);
+  }
+}
+
+// --- 拖拽 ---
+function onDragStart(e){dragId=e.target.dataset.id; e.dataTransfer.setData('text/plain',dragId);}
+function onDrop(e){
+  e.preventDefault();
+  const id=e.dataTransfer.getData('text/plain')||dragId;
+  if(!id) return;
+  const existing=e.currentTarget.querySelector('.word');
+  if(existing) wordsRoot.appendChild(existing);
+  const el=document.querySelector(`.word[data-id="${id}"]`);
+  if(el) e.currentTarget.appendChild(el);
+  dragId=null;
+}
+
+// --- 触屏点击 ---
+function onTouchStart(e){
+  const id=e.target.dataset.id;
+  touchSelected=document.querySelector(`.word[data-id="${id}"]`);
+  document.querySelectorAll('.word').forEach(w=>w.style.boxShadow='0 4px 10px rgba(40,90,150,0.03)');
+  touchSelected.style.boxShadow='0 8px 18px rgba(40,90,150,0.12)';
+  document.querySelectorAll('.target').forEach(t=>{
+    t.addEventListener('click', function once(){
+      if(touchSelected){
+        const existing=t.querySelector('.word'); if(existing) wordsRoot.appendChild(existing);
+        t.appendChild(touchSelected);
+        touchSelected.style.boxShadow='0 4px 10px rgba(40,90,150,0.03)';
+        touchSelected=null;
+        document.querySelectorAll('.target').forEach(tt=>tt.removeEventListener('click', once));
+      }
+    });
+  });
+}
+
+// --- 检查答案 ---
+document.getElementById('check').addEventListener('click', ()=>{
+  const targets=Array.from(document.querySelectorAll('.target'));
+  let correct=0; let total=targets.length;
+  targets.forEach(t=>{
+    const placed=t.querySelector('.word');
+    if(placed && placed.dataset.id===t.dataset.id){
+      t.style.border='2px solid rgba(57,181,74,0.8)';
+      correct++;
+    }else{
+      t.style.border='2px solid rgba(255,107,107,0.8)';
+    }
+  });
+  resultEl.textContent=`正确 ${correct} / ${total}`;
+});
+
+// --- 打乱和重置 ---
+document.getElementById('shuffle').addEventListener('click',()=>buildPage(currentPage));
+document.getElementById('reset').addEventListener('click',()=>buildPage(currentPage));
+
+// --- 初始化页面 ---
+buildPage(currentPage);
+</script>
+</body>
+</html>
